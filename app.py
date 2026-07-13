@@ -385,7 +385,8 @@ def download_pdfs():
         group_id = groups[0]['id']
 
         # Build the PDF path: PDF/[Author]/[Title].pdf
-        pdf_path = f"Documents/EndNote Resource Library/IWTSC Endnote Library.Data/PDF/{author_last_name}/{clean_title}.pdf"
+        # Try without "Documents" prefix first (Microsoft Graph uses drive:root as base)
+        pdf_path = f"EndNote Resource Library/IWTSC Endnote Library.Data/PDF/{author_last_name}/{clean_title}.pdf"
 
         # Try to download the PDF
         file_url = (
@@ -395,9 +396,45 @@ def download_pdfs():
         r = requests.get(file_url, headers=headers, timeout=120)
 
         if r.status_code == 404:
-            return jsonify({"error": "PDF not found on OneDrive", "path": pdf_path}), 404
-        elif r.status_code != 200:
-            return jsonify({"error": f"Failed to download PDF (HTTP {r.status_code})"}), 500
+            # Try alternative path with Documents prefix
+            pdf_path_alt = f"Documents/EndNote Resource Library/IWTSC Endnote Library.Data/PDF/{author_last_name}/{clean_title}.pdf"
+            file_url_alt = (
+                f"https://graph.microsoft.com/v1.0/groups/{group_id}"
+                f"/drive/root:/{pdf_path_alt}:/content"
+            )
+            r = requests.get(file_url_alt, headers=headers, timeout=120)
+            pdf_path = pdf_path_alt
+
+            if r.status_code == 404:
+                return jsonify({
+                    "error": "PDF not found on OneDrive",
+                    "author": author_last_name,
+                    "title": clean_title,
+                    "tried_paths": [pdf_path, pdf_path_alt]
+                }), 404
+
+        if r.status_code != 200:
+            return jsonify({
+                "error": f"Failed to download PDF (HTTP {r.status_code})",
+                "path": pdf_path,
+                "response": r.text[:200] if r.text else ""
+            }), 500
+
+        # Validate content
+        if not r.content or len(r.content) < 100:
+            return jsonify({
+                "error": "PDF file is empty or too small",
+                "size": len(r.content),
+                "path": pdf_path
+            }), 400
+
+        # Verify it's actually a PDF (check magic bytes)
+        if not r.content.startswith(b'%PDF'):
+            return jsonify({
+                "error": "File does not appear to be a valid PDF",
+                "first_bytes": r.content[:20].hex() if r.content else "",
+                "path": pdf_path
+            }), 400
 
         # Return the PDF
         output = BytesIO(r.content)
