@@ -326,6 +326,100 @@ def export_excel():
         return jsonify({"error": f"Export failed: {e}"}), 500
 
 
+@app.route('/api/download_all_pdfs', methods=['POST'])
+def download_all_pdfs():
+    if not DB_STATUS['ready']:
+        return jsonify({"error": "Library not loaded"}), 503
+
+    data = request.json
+    filters = data.get('filters', [])
+
+    try:
+        query, params = build_search_query(filters)
+        conn = sqlite3.connect(TEMP_DB)
+        cursor = conn.cursor()
+        cursor.execute(query, params)
+        results = cursor.fetchall()
+        conn.close()
+
+        if not results:
+            return jsonify({"error": "No results to download"}), 400
+
+        import requests
+        import zipfile as zf
+        token = get_graph_token()
+        headers = {'Authorization': f'Bearer {token}'}
+
+        # Find the group
+        resp = requests.get(
+            f"https://graph.microsoft.com/v1.0/groups"
+            f"?$filter=startswith(displayName,'{ONEDRIVE_GROUP_NAME}')&$select=id",
+            headers=headers, timeout=30,
+        )
+        groups = resp.json().get('value', [])
+        if not groups:
+            return jsonify({"error": "Group not found"}), 500
+
+        group_id = groups[0]['id']
+
+        # Create zip file in memory
+        zip_buffer = BytesIO()
+        with zf.ZipFile(zip_buffer, 'w', zf.ZIP_DEFLATED) as zf_out:
+            downloaded_count = 0
+            failed_count = 0
+
+            for r in results:
+                ref_id = r[0]
+                author = r[1]
+                title = r[3]
+
+                if not author or not title:
+                    failed_count += 1
+                    continue
+
+                # Parse first author
+                author_list = [a.strip() for a in author.replace('\r', '\n').split('\n') if a.strip()]
+                if not author_list:
+                    failed_count += 1
+                    continue
+
+                first_author = author_list[0]
+                author_parts = first_author.split(',')
+                author_last_name = author_parts[0].strip()
+                clean_title = title.strip()
+
+                # Try to download
+                for pdf_path_variant in [
+                    f"EndNote Resource Library/IWTSC Endnote Library.Data/PDF/{author_last_name}/{clean_title}.pdf",
+                    f"Documents/EndNote Resource Library/IWTSC Endnote Library.Data/PDF/{author_last_name}/{clean_title}.pdf"
+                ]:
+                    file_url = (
+                        f"https://graph.microsoft.com/v1.0/groups/{group_id}"
+                        f"/drive/root:/{pdf_path_variant}:/content"
+                    )
+                    pdf_response = requests.get(file_url, headers=headers, timeout=120)
+
+                    if pdf_response.status_code == 200 and pdf_response.content.startswith(b'%PDF'):
+                        # Add to zip with author/title structure
+                        zip_path = f"{author_last_name}/{clean_title}.pdf"
+                        zf_out.writestr(zip_path, pdf_response.content)
+                        downloaded_count += 1
+                        break
+                else:
+                    failed_count += 1
+
+        zip_buffer.seek(0)
+        return send_file(
+            zip_buffer,
+            mimetype='application/zip',
+            as_attachment=True,
+            download_name=f"Lanzi_Lab_Publications_{downloaded_count}_PDFs.zip"
+        )
+
+    except Exception as e:
+        return jsonify({"error": f"Download failed: {e}"}), 500
+
+
 @app.route('/api/download_pdfs', methods=['POST'])
 def download_pdfs():
     if not DB_STATUS['ready']:

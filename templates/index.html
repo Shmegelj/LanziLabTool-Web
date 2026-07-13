@@ -201,7 +201,7 @@
             <div style="display:flex; flex-direction:column; gap:1.5rem;">
                 <div style="display:flex; gap:1.5rem; align-items:center; flex-wrap:wrap;">
                     <button class="btn-primary btn-excel" onclick="exportExcel()">Export to Excel</button>
-                    <button class="btn-primary btn-disabled" onclick="alertPdfUnavailable()" title="PDF download is only available in the desktop app">Download PDFs</button>
+                    <button class="btn-primary" onclick="downloadAllPdfs()" title="Download all PDFs as a zip file">📥 Download All PDFs</button>
                 </div>
                 <div style="display:flex; gap:1.5rem; align-items:center; flex-wrap:wrap;">
                     <span style="font-weight:bold;">Cite:</span>
@@ -643,6 +643,34 @@
                     a.click();
                     a.remove();
                     window.URL.revokeObjectURL(url);
+                });
+            })
+            .catch(e => alert('Error: ' + e.message));
+        }
+
+        function downloadAllPdfs() {
+            if (activeFilters.length === 0) {
+                alert('Please select filters first');
+                return;
+            }
+            narrate('Downloading all PDFs...');
+            fetch('/api/download_all_pdfs', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ filters: activeFilters })
+            })
+            .then(r => {
+                if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Download failed'); });
+                return r.blob().then(blob => {
+                    const url = window.URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'Lanzi_Lab_Publications_PDFs.zip';
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    window.URL.revokeObjectURL(url);
+                    narrate('PDF download complete');
                 });
             })
             .catch(e => alert('Error: ' + e.message));
