@@ -145,6 +145,8 @@ def build_search_query(filters, for_excel=False):
     cols = "id, author, year, title, reference_type, secondary_title, volume, number, pages, electronic_resource_number, url, abstract"
     if for_excel:
         cols = "author, year, title, reference_type, secondary_title, volume, number, pages, date, access_date, isbn, electronic_resource_number, notes, label, abstract, accession_number, url, author_address, publisher"
+    else:
+        cols = "id, " + cols
     query = f"SELECT {cols} FROM refs WHERE trash_state = 0"
     params = []
 
@@ -269,9 +271,10 @@ def generate_refs():
         conn.close()
         html_output = []
         for r in results:
+            ref_id = r[0]
             if format_type == 'Pure Links Only':
-                raw_url = r[10] or ""
-                raw_doi = r[9] or ""
+                raw_url = r[11] or ""
+                raw_doi = r[10] or ""
                 links = [u.strip() for u in raw_url.replace('\r', '\n').split('\n')
                          if u.strip().startswith('http')]
                 if not links and raw_doi:
@@ -279,12 +282,13 @@ def generate_refs():
                 for l in links:
                     html_output.append(f"<p><a href='{l}' target='_blank'>{l}</a></p>")
             else:
-                authors = format_authors(r[1], format_type)
-                year = r[2] or "n.d."
-                title = r[3] or "Untitled"
-                journal = r[5] or ""
+                authors = format_authors(r[2], format_type)
+                year = r[3] or "n.d."
+                title = r[4] or "Untitled"
+                journal = r[6] or ""
+                download_btn = f"<button class='btn-pdf' onclick=\"downloadPdf({ref_id})\" title='Download PDF' style='margin-left:0.75rem; background:none; border:1px solid #0066cc; color:#0066cc; padding:0.3rem 0.6rem; border-radius:3px; cursor:pointer; font-size:0.85rem;'>📄 PDF</button>"
                 html_output.append(
-                    f"<p style='margin-bottom:12px;'>{authors} ({year}). {title}. <i>{journal}</i>.</p>"
+                    f"<p style='margin-bottom:12px;'>{authors} ({year}). {title}. <i>{journal}</i>. {download_btn}</p>"
                 )
         return jsonify({
             "html": "".join(html_output) if html_output else "<em>No matches found.</em>",
@@ -324,8 +328,89 @@ def export_excel():
 
 @app.route('/api/download_pdfs', methods=['POST'])
 def download_pdfs():
-    # PDF files live in OneDrive locally; not available in the web version.
-    return jsonify({"error": "pdf_unavailable"}), 501
+    if not DB_STATUS['ready']:
+        return jsonify({"error": "Library not loaded"}), 503
+
+    data = request.json
+    ref_id = data.get('ref_id')
+
+    if not ref_id:
+        return jsonify({"error": "No reference ID provided"}), 400
+
+    try:
+        # Get reference details from library
+        conn = sqlite3.connect(TEMP_DB)
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT author, title FROM refs WHERE id = ? AND trash_state = 0",
+            (ref_id,)
+        )
+        result = cursor.fetchone()
+        conn.close()
+
+        if not result:
+            return jsonify({"error": "Reference not found"}), 404
+
+        author, title = result
+        if not author or not title:
+            return jsonify({"error": "Missing author or title"}), 400
+
+        # Parse first author (last name)
+        author_list = [a.strip() for a in author.replace('\r', '\n').split('\n') if a.strip()]
+        if not author_list:
+            return jsonify({"error": "No valid author"}), 400
+
+        first_author = author_list[0]
+        author_parts = first_author.split(',')
+        author_last_name = author_parts[0].strip() if author_parts else first_author
+
+        # Clean title for filename
+        clean_title = title.strip()
+
+        # Try to download from OneDrive
+        import requests
+        token = get_graph_token()
+        headers = {'Authorization': f'Bearer {token}'}
+
+        # Find the group
+        resp = requests.get(
+            f"https://graph.microsoft.com/v1.0/groups"
+            f"?$filter=startswith(displayName,'{ONEDRIVE_GROUP_NAME}')&$select=id",
+            headers=headers, timeout=30,
+        )
+        groups = resp.json().get('value', [])
+        if not groups:
+            return jsonify({"error": "Group not found"}), 500
+
+        group_id = groups[0]['id']
+
+        # Build the PDF path: PDF/[Author]/[Title].pdf
+        pdf_path = f"Documents/EndNote Resource Library/IWTSC Endnote Library.Data/PDF/{author_last_name}/{clean_title}.pdf"
+
+        # Try to download the PDF
+        file_url = (
+            f"https://graph.microsoft.com/v1.0/groups/{group_id}"
+            f"/drive/root:/{pdf_path}:/content"
+        )
+        r = requests.get(file_url, headers=headers, timeout=120)
+
+        if r.status_code == 404:
+            return jsonify({"error": "PDF not found on OneDrive", "path": pdf_path}), 404
+        elif r.status_code != 200:
+            return jsonify({"error": f"Failed to download PDF (HTTP {r.status_code})"}), 500
+
+        # Return the PDF
+        output = BytesIO(r.content)
+        output.seek(0)
+        return send_file(
+            output,
+            mimetype='application/pdf',
+            as_attachment=True,
+            download_name=f"{author_last_name}_{clean_title}.pdf"
+        )
+
+    except Exception as e:
+        return jsonify({"error": f"Download failed: {e}"}), 500
 
 
 # ---------------------------------------------------------------------------

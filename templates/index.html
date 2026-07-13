@@ -626,8 +626,26 @@
                 });
         }
 
-        function alertPdfUnavailable() {
-            alert("PDF download is only available in the desktop app (Windows .exe or Mac .app).\n\nDownload the desktop version from your lab's OneDrive.");
+        function downloadPdf(refId) {
+            fetch('/api/download_pdfs', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ref_id: refId })
+            })
+            .then(r => {
+                if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Download failed'); });
+                return r.blob().then(blob => {
+                    const url = window.URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = r.headers.get('content-disposition')?.split('filename=')[1]?.replace(/"/g, '') || 'paper.pdf';
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    window.URL.revokeObjectURL(url);
+                });
+            })
+            .catch(e => alert('Error: ' + e.message));
         }
 
         function nextFocus() { currentFocusStep++; updateFocusView(); }
