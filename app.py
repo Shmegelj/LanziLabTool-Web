@@ -284,13 +284,18 @@ def generate_refs():
                 for l in links:
                     html_output.append(f"<p><a href='{l}' target='_blank'>{l}</a></p>")
             else:
-                authors = format_authors(r[1], format_type)
-                year = r[2] or "n.d."
+                authors = format_authors(r[1], format_type) if (r[1] or '').strip() else ''
+                year = str(r[2]).strip() if r[2] else ''
                 title = r[3] or "Untitled"
-                journal = r[5] or ""
-                html_output.append(
-                    f"<p style='margin-bottom:12px;'>{authors} ({year}). {title}. <i>{journal}</i>.</p>"
-                )
+                journal = r[5] or ''
+                if authors:
+                    lead = authors + (' (' + year + ').' if year else ('' if authors.endswith('.') else '.'))
+                    body = title + '.'
+                else:
+                    lead = ''
+                    body = title + '.' + (' (' + year + ').' if year else '')
+                tail = (' <i>' + journal + '</i>.') if journal else ''
+                html_output.append("<p style='margin-bottom:12px;'>" + (lead + ' ' if lead else '') + body + tail + '</p>')
         return jsonify({
             "html": "".join(html_output) if html_output else "<em>No matches found.</em>",
             "count": len(html_output),
