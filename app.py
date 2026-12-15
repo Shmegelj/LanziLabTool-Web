@@ -170,7 +170,7 @@ def build_search_query(filters, for_excel=False):
             if match and match.group(1).strip() in target_names and blob:
                 count = len(blob) // 4
                 ints = struct.unpack(f'<{count}I', blob[:count * 4])
-                valid_ids.update([str(i) for i in ints[1:]])
+                valid_ids.update([str(i) for i in ints[2:]])  # ints[0]=header, ints[1]=member count
         conn.close()
         query += f" AND id IN ({','.join(valid_ids)})" if valid_ids else " AND 1=0"
 
