@@ -8,8 +8,14 @@ from io import BytesIO
 from threading import Thread
 
 from flask import Flask, render_template, request, jsonify, send_file
+import apa
 
 app = Flask(__name__)
+try:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'apa_exceptions.txt'), encoding='utf-8') as _f:
+        apa.add_exceptions(_f.read().splitlines())
+except Exception:
+    pass
 
 TEMP_DB = "/tmp/shadow_library.eni"
 DB_STATUS = {"ready": False, "message": "upload_needed", "last_sync": None}
@@ -267,6 +273,8 @@ def generate_refs():
         cursor.execute(query, params)
         results = cursor.fetchall()
         conn.close()
+        if format_type == 'APA':
+            return jsonify(apa.render(TEMP_DB, [r[0] for r in results]))
         def _sort_key(r):
             first = ((r[1] or '').replace('\r', '\n').split('\n')[0]).strip().lower()
             first = re.sub(r'^[^a-z0-9]+', '', first)
@@ -274,7 +282,7 @@ def generate_refs():
         results.sort(key=_sort_key)
         html_output = []
         for r in results:
-            if format_type == 'Pure Links Only':
+            if format_type.startswith('Pure Links'):
                 raw_url = r[10] or ""
                 raw_doi = r[9] or ""
                 links = [u.strip() for u in raw_url.replace('\r', '\n').split('\n')
