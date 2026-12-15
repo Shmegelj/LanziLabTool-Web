@@ -343,7 +343,31 @@ def download_pdfs():
         conn.close()
         files = []
         for fp in paths:
-            m = re.search(r'internal-pdf://(\d+)/(.*)', fp or '')
+            m = re.match(r'^(?:internal-pdf://)?(\d+)/(.+)
+            if m:
+                files.append({"folder": m.group(1), "name": m.group(2)})
+        return jsonify({"files": files})
+    except Exception as ex:
+        return jsonify({"error": "PDF list failed: " + str(ex)}), 500
+
+
+# ---------------------------------------------------------------------------
+# Auto-sync on startup (background thread so Flask starts immediately)
+# ---------------------------------------------------------------------------
+
+def _startup_sync():
+    time.sleep(3)
+    # Skip sync if Azure credentials are not real
+    if AZURE_TENANT_ID in ('', 'placeholder') or AZURE_CLIENT_ID in ('', 'placeholder'):
+        return  # Waiting for manual file upload
+    sync_from_onedrive()
+
+Thread(target=_startup_sync, daemon=True).start()
+
+if __name__ == '__main__':
+    port = int(os.environ.get('PORT', 5000))
+    app.run(debug=False, host='0.0.0.0', port=port)
+, fp or '')
             if m:
                 files.append({"folder": m.group(1), "name": m.group(2)})
         if not files:
