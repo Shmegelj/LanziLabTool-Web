@@ -1,0 +1,8 @@
+# Words or phrases the APA formatter should keep capitalized in titles.
+# One per line. Lines starting with # are ignored.
+# Example: Demystifying Disability
+Demystifying Disability
+PrEP-Pro
+LHON Plus
+Crip Camp
+Polyvagal
