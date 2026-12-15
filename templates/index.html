@@ -132,7 +132,7 @@
         <div id="upload-panel">
             <p style="font-size:1.3rem; font-weight:bold; margin:0 0 0.6rem;">&#128218; Connect your research library</p>
             <p style="margin:0 0 1.25rem; font-size:1.05rem; max-width:620px; line-height:1.6;">
-                Click the button. Pick the synced <strong>GRP&#8209;IWTSC &hellip; Documents</strong> folder (under OneDrive), then click <strong>Select</strong>.
+                Click the button, click any <strong>OneDrive</strong> folder in the left panel, then click <strong>Select</strong>. The library is found automatically. Not found? Try another OneDrive folder.
             </p>
             <button id="connect-btn" onclick="connectOneDrive()">&#128194; Connect OneDrive Folder</button>
             <div role="status" aria-live="polite" id="upload-status" style="margin-top:0.85rem; font-size:0.95rem; font-style:italic;"></div>
@@ -296,11 +296,15 @@
             throw new Error('not found');
         }
         async function searchForEni(dir, depth = 0) {
-            if (depth > 7) return null;
-            for await (const [name, h] of dir.entries())
+            if (depth > 8) return null;
+            const dirs = [];
+            for await (const [name, h] of dir.entries()) {
                 if (h.kind === 'file' && name.toLowerCase() === 'sdb.eni') return h;
-            for await (const [name, h] of dir.entries())
-                if (h.kind === 'directory' && !/dupl/i.test(name)) { const f = await searchForEni(h, depth + 1); if (f) return f; }
+                if (h.kind === 'directory' && !name.startsWith('.') && !/dupl/i.test(name)) dirs.push([name, h]);
+            }
+            const rank = n => /iwtsc|endnote|\.data$|^sdb$|group|team|shared|document/i.test(n) ? 0 : 1;
+            dirs.sort((a, b) => rank(a[0]) - rank(b[0]));
+            for (const [name, h] of dirs) { const f = await searchForEni(h, depth + 1); if (f) return f; }
             return null;
         }
 
@@ -371,7 +375,7 @@
                 setLibraryReady('Library connected ✓ — will load automatically next time');
                 loadFilters();
             } else {
-                setBannerStatus((data.error || 'Upload failed') + ' — Pick the synced GRP-IWTSC Documents folder.');
+                setBannerStatus((data.error || 'Upload failed') + ' — Click the button and try a different OneDrive folder.');
                 showFallback();
                 setConnectBtn('📂 Connect OneDrive Folder', false);
             }
