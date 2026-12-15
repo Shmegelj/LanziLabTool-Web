@@ -151,6 +151,7 @@ def _finish_title(res):
         res = re.sub(r"(?<![A-Za-z])" + re.escape(w) + r"(?![A-Za-z])", w, res, flags=re.I)
     for ph in PHRASES:
         res = re.sub(re.escape(ph), ph, res, flags=re.I)
+    res = re.sub(r'(\d[A-Za-z]?[\s\u2009]?>[\s\u2009]?)([acgt])(?![A-Za-z])', lambda m: m.group(1) + m.group(2).upper(), res)
     return res
 
 
@@ -276,6 +277,8 @@ def parse_author(a):
     if ',' in a:
         parts = [p.strip() for p in a.split(',') if p.strip()]
         head = parts[0].split(' ')
+        if len(parts) == 2 and parts[1].lower().strip('.') in (ORG_WORDS | {'inc', 'llc', 'ltd'}) and ' ' not in parts[1]:
+            return {'k': 'o', 'text': parts[0] + ' ' + parts[1]}
         if len(head) >= 4 or any(w.lower().strip('.') in ORG_WORDS for w in head):
             return {'k': 'o', 'text': a, 'frag': True}
         suffix = ''
@@ -283,6 +286,8 @@ def parse_author(a):
         if rest and rest[-1].lower().rstrip('.') in SUFFIX:
             suffix = SUFFIX[rest[-1].lower().rstrip('.')]
             rest = rest[:-1]
+        if len(rest) == 1 and rest[0].lower().strip('.') in ORG_WORDS | {'inc', 'llc', 'ltd'}:
+            return {'k': 'o', 'text': parts[0] + ' ' + rest[0]}
         if len(rest) == 1:
             return {'k': 'p', 'last': parts[0], 'ini': _initials(rest[0]), 'suf': suffix}
         if not rest:
