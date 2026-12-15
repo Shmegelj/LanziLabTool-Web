@@ -679,6 +679,23 @@
                         break;
                     } catch (e) {}
                 }
+                if (!pdfDir) {
+                    // Fallback: search the picked folder for "<something>.Data/PDF" (any depth up to 5)
+                    btn.textContent = 'Searching for PDF folder...';
+                    let queue = [{ h: root, depth: 0 }];
+                    while (queue.length && !pdfDir) {
+                        const { h, depth } = queue.shift();
+                        try {
+                            for await (const [name, child] of h.entries()) {
+                                if (child.kind !== 'directory' || name.startsWith('.') || /dupl/i.test(name)) continue;
+                                if (/\.data$/i.test(name)) {
+                                    try { pdfDir = await child.getDirectoryHandle('PDF'); break; } catch (e) {}
+                                }
+                                if (depth < 5) queue.push({ h: child, depth: depth + 1 });
+                            }
+                        } catch (e) {}
+                    }
+                }
                 if (!pdfDir) { alert('Could not find the PDF folder. Click Update Library and pick the "GRP-IWTSC - Documents" folder.'); return; }
 
                 const zip = new JSZip();
