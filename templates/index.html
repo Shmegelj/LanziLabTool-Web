@@ -201,7 +201,7 @@
             <div style="display:flex; flex-direction:column; gap:1.5rem;">
                 <div style="display:flex; gap:1.5rem; align-items:center; flex-wrap:wrap;">
                     <button class="btn-primary btn-excel" onclick="exportExcel()">Export to Excel</button>
-                    <button class="btn-primary btn-disabled" onclick="alertPdfUnavailable()" title="PDF download is only available in the desktop app">Download PDFs</button>
+                    <button class="btn-primary" id="btn-pdfs" onclick="downloadPdfs()">Download PDFs</button>
                 </div>
                 <div style="display:flex; gap:1.5rem; align-items:center; flex-wrap:wrap;">
                     <span style="font-weight:bold;">Cite:</span>
@@ -233,6 +233,7 @@
         </section>
     </main>
 
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script>
         let currentFontSize = 16, isNarratorActive = false, isVoiceActive = false,
             isMutedForSpeech = false, activeFilters = [], currentFocusStep = 0;
@@ -634,8 +635,71 @@
                 });
         }
 
-        function alertPdfUnavailable() {
-            alert("PDF download is only available in the desktop app (Windows .exe or Mac .app).\n\nDownload the desktop version from your lab's OneDrive.");
+        async function downloadPdfs() {
+            const btn = document.getElementById('btn-pdfs');
+            const label = btn.textContent;
+            const root = _cachedRootHandle || await loadRootHandle();
+            if (!root || !window.showDirectoryPicker) {
+                alert('Connect your OneDrive folder first (green button at the top). PDF download needs Chrome or Edge.');
+                return;
+            }
+            let perm = await root.queryPermission({ mode: 'read' });
+            if (perm === 'prompt') perm = await root.requestPermission({ mode: 'read' });
+            if (perm !== 'granted') { alert('Permission to read your OneDrive folder is needed.'); return; }
+            btn.disabled = true;
+            btn.textContent = 'Finding PDFs...';
+            try {
+                const r = await fetch('/api/download_pdfs', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ filters: activeFilters })
+                });
+                const data = await r.json();
+                if (!r.ok) { alert(data.error === 'No papers' ? 'No papers match your filters.' : (data.error || 'Could not list PDFs.')); return; }
+                if (!data.files.length) { alert('None of these references have PDFs attached.'); return; }
+
+                let pdfDir = null;
+                const dataPaths = [ENI_PATH.slice(0, 3), ENI_PATH.slice(1, 3), ENI_PATH.slice(2, 3)];
+                for (const path of dataPaths) {
+                    try {
+                        let d = root;
+                        for (const seg of path) d = await d.getDirectoryHandle(seg);
+                        pdfDir = await d.getDirectoryHandle('PDF');
+                        break;
+                    } catch (e) {}
+                }
+                if (!pdfDir) { alert('Could not find the PDF folder. Click Update Library and pick the "GRP-IWTSC - Documents" folder.'); return; }
+
+                const zip = new JSZip();
+                let ok = 0, missing = 0;
+                for (let i = 0; i < data.files.length; i++) {
+                    btn.textContent = 'Reading PDFs ' + (i + 1) + '/' + data.files.length + '...';
+                    const f = data.files[i];
+                    try {
+                        let d = await pdfDir.getDirectoryHandle(f.folder);
+                        const parts = f.name.split('/').filter(Boolean);
+                        for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p);
+                        const fname = parts[parts.length - 1];
+                        const fh = await d.getFileHandle(fname);
+                        const arc = zip.file(fname) ? f.folder + '_' + fname : fname;
+                        zip.file(arc, await fh.getFile());
+                        ok++;
+                    } catch (e) { missing++; }
+                }
+                if (!ok) { alert('Could not read any of the PDFs. Make sure they are synced to this computer.'); return; }
+                btn.textContent = 'Zipping...';
+                const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url; a.download = 'Lanzi_Lab_PDFs.zip'; a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
+                if (missing) alert(ok + ' PDFs downloaded. ' + missing + ' could not be found or read.');
+            } catch (err) {
+                alert('PDF download failed: ' + err.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = label;
+            }
         }
 
         function nextFocus() { currentFocusStep++; updateFocusView(); }
