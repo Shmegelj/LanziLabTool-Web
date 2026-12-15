@@ -705,7 +705,30 @@
                         } catch (e) {}
                     }
                 }
-                if (!pdfDir) { alert('Could not find the PDF folder. Click Update Library and pick the "GRP-IWTSC - Documents" folder.'); return; }
+                if (!pdfDir) {
+                    // Wrong folder picked: ask for the right one and search it
+                    let again = null;
+                    try {
+                        alert('The PDFs were not found in the folder you picked. Click OK, then choose the "GRP-IWTSC - Documents" folder.');
+                        again = await window.showDirectoryPicker({ id: 'lanzilab-onedrive', mode: 'read', startIn: 'desktop' });
+                    } catch (e) {}
+                    if (!again) { alert('Click "Connect OneDrive Folder" at the top, choose "GRP-IWTSC - Documents", then try Download PDFs again.'); return; }
+                    let q2 = [{ h: again, depth: 0 }];
+                    while (q2.length && !pdfDir) {
+                        const { h, depth } = q2.shift();
+                        try {
+                            for await (const [name, child] of h.entries()) {
+                                if (child.kind !== 'directory' || name.startsWith('.') || /dupl/i.test(name)) continue;
+                                if (/\.data$/i.test(name)) {
+                                    try { pdfDir = await child.getDirectoryHandle('PDF'); break; } catch (e) {}
+                                }
+                                if (depth < 5) q2.push({ h: child, depth: depth + 1 });
+                            }
+                        } catch (e) {}
+                    }
+                    if (pdfDir) { try { _cachedRootHandle = again; await saveRootHandle(again); } catch (e) {} }
+                }
+                if (!pdfDir) { alert('Could not find a PDF folder in that location. Please choose the "GRP-IWTSC - Documents" folder.'); return; }
 
                 const zip = new JSZip();
                 let ok = 0, missing = 0, skipped = 0;
