@@ -364,6 +364,12 @@
                 if (e.name !== 'AbortError') setBannerStatus('Could not open folder picker. Try again.');
                 return;
             }
+            // Guard: reject look-alike folders (Team, Dupl, a lone .Data copy, etc.) so an old copy never replaces the shared library
+            if (/dupl|team|references|files\s*-|\.data$/i.test(rootHandle.name)) {
+                setConnectBtn('📂 Connect OneDrive Folder', false);
+                setBannerStatus('You picked "' + rootHandle.name + '", which is not the right folder. Click the button again. Do not use search. In the left panel open "OneDrive - UAB - The University of Alabama at Birmingham", click "GRP-IWTSC - Documents", then click Select.');
+                return;
+            }
             const data = await findAndUpload(rootHandle);
             if (data.success) {
                 _cachedRootHandle = rootHandle;
