@@ -346,6 +346,8 @@ def download_pdfs():
             m = re.search(r'internal-pdf://(\d+)/(.*)', fp or '')
             if m:
                 files.append({"folder": m.group(1), "name": m.group(2)})
+        if not files:
+            return jsonify({"files": [], "debug_count": len(paths), "debug_samples": [str(p) for p in paths[:8]], "debug_refs": len(ids)})
         return jsonify({"files": files})
     except Exception as ex:
         return jsonify({"error": "PDF list failed: " + str(ex)}), 500
