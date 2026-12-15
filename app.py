@@ -324,8 +324,31 @@ def export_excel():
 
 @app.route('/api/download_pdfs', methods=['POST'])
 def download_pdfs():
-    # PDF files live in OneDrive locally; not available in the web version.
-    return jsonify({"error": "pdf_unavailable"}), 501
+    # Returns the PDF locations for the filtered references.
+    # The browser reads the actual PDFs from the user's synced OneDrive folder.
+    if not DB_STATUS['ready']:
+        return jsonify({"error": DB_STATUS['message']}), 503
+    filters = (request.json or {}).get('filters', [])
+    try:
+        query, params = build_search_query(filters)
+        conn = sqlite3.connect(TEMP_DB)
+        cursor = conn.cursor()
+        cursor.execute(query, params)
+        ids = [str(r[0]) for r in cursor.fetchall()]
+        if not ids:
+            conn.close()
+            return jsonify({"error": "No papers"}), 404
+        cursor.execute("SELECT file_path FROM file_res WHERE refs_id IN (" + ",".join(ids) + ")")
+        paths = [r[0] for r in cursor.fetchall()]
+        conn.close()
+        files = []
+        for fp in paths:
+            m = re.search(r'internal-pdf://(\d+)/(.*)', fp or '')
+            if m:
+                files.append({"folder": m.group(1), "name": m.group(2)})
+        return jsonify({"files": files})
+    except Exception as ex:
+        return jsonify({"error": "PDF list failed: " + str(ex)}), 500
 
 
 # ---------------------------------------------------------------------------
