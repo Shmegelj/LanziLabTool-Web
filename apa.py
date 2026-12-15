@@ -97,12 +97,19 @@ PHRASES = ['Crip Camp', 'Deep South', 'Ending the HIV Epidemic', 'Down syndrome'
 DEFAULT_EXCEPTIONS = ['Demystifying Disability', 'PrEP-Pro', 'LHON Plus', 'LHON-Plus', 'Crip Camp', 'Polyvagal']
 
 
+AUTHOR_FIXES = {}
+
+
 def add_exceptions(lines):
     """Extra capitalisation exceptions (one word or phrase per line, # = comment).
     Single words are kept capitalised; multi-word entries are kept as written."""
     for ln in lines or []:
         ln = clean(ln)
         if not ln or ln.startswith('#'):
+            continue
+        if '=>' in ln:
+            bad, good = [x.strip() for x in ln.split('=>', 1)]
+            AUTHOR_FIXES[bad.lower()] = good
             continue
         if ' ' in ln or '-' in ln:
             if ln not in PHRASES:
@@ -272,6 +279,7 @@ def _looks_like_person(toks):
 
 def parse_author(a):
     a = clean(a).strip(',:; ')
+    a = AUTHOR_FIXES.get(a.lower(), a)
     if not a or a.lower() in ('null', 'null, null', 'et al', 'et al.'):
         return None
     if ',' in a:

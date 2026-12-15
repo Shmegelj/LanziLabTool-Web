@@ -6,3 +6,6 @@ PrEP-Pro
 LHON Plus
 Crip Camp
 Polyvagal
+
+# Author fixes: wrong name as stored => correct name (Last, First)
+Lissa, Poincenot => Poincenot, Lissa
