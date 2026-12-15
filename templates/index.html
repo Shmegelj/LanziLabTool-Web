@@ -596,7 +596,17 @@
             redrawChips();
         }
 
-        function clearRefinements() { activeFilters = activeFilters.filter(f => f.type === 'Primary'); redrawChips(); narrate("Filters cleared."); }
+        function clearRefinements() {
+            activeFilters = [];
+            document.querySelectorAll('.group-btn').forEach(b => b.setAttribute('aria-pressed', 'false'));
+            const allBtn = document.getElementById('btn-all');
+            if (allBtn) allBtn.setAttribute('aria-pressed', 'true');
+            const input = document.getElementById('secondary-value');
+            if (input) input.value = '';
+            redrawChips();
+            document.getElementById('results-area').innerHTML = '<em>References will appear here...</em>';
+            narrate("Filters cleared.");
+        }
 
         function redrawChips() {
             const container = document.getElementById('chip-area'); container.innerHTML = '';
