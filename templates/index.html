@@ -280,16 +280,11 @@
 
         // --- File System traversal ---
         async function traverseToEni(root) {
-            const inner = ENI_PATH.slice(1);
-            const starts = [];
-            for (const top of ['GRP-IWTSC - Documents', 'GRP-IWTSC Team - Documents']) {
-                try { starts.push(await root.getDirectoryHandle(top)); } catch (e) {}
-            }
-            starts.push(root);
-            for (const s of starts) {
+            // root may be: OneDrive, "GRP-IWTSC - Documents", or "EndNote Resource Library"
+            for (const path of [ENI_PATH, ENI_PATH.slice(1), ENI_PATH.slice(2)]) {
                 try {
-                    let d = s;
-                    for (const seg of inner) d = await d.getDirectoryHandle(seg);
+                    let d = root;
+                    for (const seg of path) d = await d.getDirectoryHandle(seg);
                     return await d.getFileHandle(ENI_FILE);
                 } catch (e) {}
             }
@@ -300,7 +295,7 @@
             const dirs = [];
             for await (const [name, h] of dir.entries()) {
                 if (h.kind === 'file' && name.toLowerCase() === 'sdb.eni') return h;
-                if (h.kind === 'directory' && !name.startsWith('.') && !/dupl/i.test(name)) dirs.push([name, h]);
+                if (h.kind === 'directory' && !name.startsWith('.') && !/dupl|GRP-IWTSC Team/i.test(name)) dirs.push([name, h]);
             }
             const rank = n => /iwtsc|endnote|\.data$|^sdb$|group|team|shared|document/i.test(n) ? 0 : 1;
             dirs.sort((a, b) => rank(a[0]) - rank(b[0]));
@@ -375,7 +370,7 @@
                 setLibraryReady('Library connected ✓ — will load automatically next time');
                 loadFilters();
             } else {
-                setBannerStatus((data.error || 'Upload failed') + ' — Pick the folder "GRP-IWTSC - Documents" inside "OneDrive - UAB - The University of Alabama at Birmingham".');
+                setBannerStatus((data.error || 'Upload failed') + ' — Pick the folder "GRP-IWTSC - Documents" (or its "EndNote Resource Library" folder) inside "OneDrive - UAB - The University of Alabama at Birmingham".');
                 showFallback();
                 setConnectBtn('📂 Connect OneDrive Folder', false);
             }
