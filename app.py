@@ -267,6 +267,11 @@ def generate_refs():
         cursor.execute(query, params)
         results = cursor.fetchall()
         conn.close()
+        def _sort_key(r):
+            first = ((r[1] or '').replace('\r', '\n').split('\n')[0]).strip().lower()
+            first = re.sub(r'^[^a-z0-9]+', '', first)
+            return (first == '', first, str(r[2] or ''), (r[3] or '').lower())
+        results.sort(key=_sort_key)
         html_output = []
         for r in results:
             if format_type == 'Pure Links Only':
@@ -370,8 +375,6 @@ if __name__ == '__main__':
 , fp or '')
             if m:
                 files.append({"folder": m.group(1), "name": m.group(2)})
-        if not files:
-            return jsonify({"files": [], "debug_count": len(paths), "debug_samples": [str(p) for p in paths[:8]], "debug_refs": len(ids)})
         return jsonify({"files": files})
     except Exception as ex:
         return jsonify({"error": "PDF list failed: " + str(ex)}), 500
