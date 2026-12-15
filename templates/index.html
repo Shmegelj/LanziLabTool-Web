@@ -681,7 +681,12 @@
                 if (!pdfDir) { alert('Could not find the PDF folder. Click Update Library and pick the "GRP-IWTSC - Documents" folder.'); return; }
 
                 const zip = new JSZip();
-                let ok = 0, missing = 0;
+                let ok = 0, missing = 0, skipped = 0;
+                const seenBySize = {};
+                const hashFile = async (f) => {
+                    const d = await crypto.subtle.digest('SHA-256', await f.arrayBuffer());
+                    return Array.from(new Uint8Array(d)).map(x => x.toString(16).padStart(2, '0')).join('');
+                };
                 for (let i = 0; i < data.files.length; i++) {
                     btn.textContent = 'Reading PDFs ' + (i + 1) + '/' + data.files.length + '...';
                     const f = data.files[i];
@@ -691,8 +696,20 @@
                         for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p);
                         const fname = parts[parts.length - 1];
                         const fh = await d.getFileHandle(fname);
+                        const file = await fh.getFile();
+                        const group = seenBySize[file.size] || (seenBySize[file.size] = []);
+                        let dupe = false;
+                        if (group.length) {
+                            const h = await hashFile(file);
+                            for (const g of group) {
+                                if (g.hash === undefined) g.hash = await hashFile(g.file);
+                                if (g.hash === h) { dupe = true; break; }
+                            }
+                            if (!dupe) group.push({ file: file, hash: h });
+                        } else { group.push({ file: file }); }
+                        if (dupe) { skipped++; continue; }
                         const arc = zip.file(fname) ? f.folder + '_' + fname : fname;
-                        zip.file(arc, await fh.getFile());
+                        zip.file(arc, file);
                         ok++;
                     } catch (e) { missing++; }
                 }
@@ -703,7 +720,7 @@
                 const a = document.createElement('a');
                 a.href = url; a.download = 'Lanzi_Lab_PDFs.zip'; a.click();
                 setTimeout(() => URL.revokeObjectURL(url), 60000);
-                if (missing) alert(ok + ' PDFs downloaded. ' + missing + ' could not be found or read.');
+                if (missing || skipped) alert(ok + ' files downloaded.' + (skipped ? ' ' + skipped + ' identical duplicate copies were skipped.' : '') + (missing ? ' ' + missing + ' could not be found or read.' : ''));
             } catch (err) {
                 alert('PDF download failed: ' + err.message);
             } finally {
