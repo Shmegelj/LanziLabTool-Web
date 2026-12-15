@@ -654,6 +654,34 @@
                 });
         }
 
+        async function findPdfDir(rootHandle, info) {
+            // Breadth-first search (up to 7 levels) for "<anything>.Data/PDF"; case-insensitive
+            const queue = [{ h: rootHandle, depth: 0 }];
+            let visited = 0;
+            while (queue.length && visited < 4000) {
+                const { h, depth } = queue.shift();
+                visited++;
+                try {
+                    for await (const [name, child] of h.entries()) {
+                        if (child.kind !== 'directory') continue;
+                        if (depth === 0 && info.top.length < 12) info.top.push(name);
+                        if (/\.data$/i.test(name)) {
+                            if (info.seen.length < 6) info.seen.push(name);
+                            try {
+                                for await (const [n2, c2] of child.entries()) {
+                                    if (c2.kind === 'directory' && /^pdf$/i.test(n2)) return c2;
+                                }
+                            } catch (e) {}
+                            continue;
+                        }
+                        if (name.startsWith('.') || /^(sdb|pdf|rtf|\$|node_modules)/i.test(name)) continue;
+                        if (depth < 7) queue.push({ h: child, depth: depth + 1 });
+                    }
+                } catch (e) {}
+            }
+            return null;
+        }
+
         async function downloadPdfs() {
             if (!(await ensureLibrary())) return;
             const btn = document.getElementById('btn-pdfs');
@@ -688,47 +716,22 @@
                         break;
                     } catch (e) {}
                 }
+                const _info = { seen: [], top: [] };
+                if (!pdfDir) pdfDir = await findPdfDir(root, _info);
                 if (!pdfDir) {
-                    // Fallback: search the picked folder for "<something>.Data/PDF" (any depth up to 5)
-                    btn.textContent = 'Searching for PDF folder...';
-                    let queue = [{ h: root, depth: 0 }];
-                    while (queue.length && !pdfDir) {
-                        const { h, depth } = queue.shift();
-                        try {
-                            for await (const [name, child] of h.entries()) {
-                                if (child.kind !== 'directory' || name.startsWith('.') || /dupl/i.test(name)) continue;
-                                if (/\.data$/i.test(name)) {
-                                    try { pdfDir = await child.getDirectoryHandle('PDF'); break; } catch (e) {}
-                                }
-                                if (depth < 5) queue.push({ h: child, depth: depth + 1 });
-                            }
-                        } catch (e) {}
-                    }
-                }
-                if (!pdfDir) {
-                    // Wrong folder picked: ask for the right one and search it
                     let again = null;
                     try {
-                        alert('The PDFs were not found in the folder you picked. Click OK, then choose the "GRP-IWTSC - Documents" folder.');
+                        alert('PDFs were not found in the folder you picked.\n\nClick OK, then choose the "GRP-IWTSC - Documents" folder.');
                         again = await window.showDirectoryPicker({ id: 'lanzilab-onedrive', mode: 'read', startIn: 'desktop' });
                     } catch (e) {}
                     if (!again) { alert('Click "Connect OneDrive Folder" at the top, choose "GRP-IWTSC - Documents", then try Download PDFs again.'); return; }
-                    let q2 = [{ h: again, depth: 0 }];
-                    while (q2.length && !pdfDir) {
-                        const { h, depth } = q2.shift();
-                        try {
-                            for await (const [name, child] of h.entries()) {
-                                if (child.kind !== 'directory' || name.startsWith('.') || /dupl/i.test(name)) continue;
-                                if (/\.data$/i.test(name)) {
-                                    try { pdfDir = await child.getDirectoryHandle('PDF'); break; } catch (e) {}
-                                }
-                                if (depth < 5) q2.push({ h: child, depth: depth + 1 });
-                            }
-                        } catch (e) {}
-                    }
+                    pdfDir = await findPdfDir(again, _info);
                     if (pdfDir) { try { _cachedRootHandle = again; await saveRootHandle(again); } catch (e) {} }
                 }
-                if (!pdfDir) { alert('Could not find a PDF folder in that location. Please choose the "GRP-IWTSC - Documents" folder.'); return; }
+                if (!pdfDir) {
+                    alert('Could not find the PDF folder.\n\nFolders seen: ' + (_info.top.join(', ') || 'none') + '\n.Data folders: ' + (_info.seen.join(', ') || 'none') + '\n\nPlease send this message to Jessica.');
+                    return;
+                }
 
                 const zip = new JSZip();
                 let ok = 0, missing = 0, skipped = 0;
