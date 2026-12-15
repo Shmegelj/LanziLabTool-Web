@@ -654,7 +654,28 @@
                 });
         }
 
+        async function findPdfViaEni(dir, parent, depth) {
+            // Same search the library loader uses: find the folder holding sdb.eni; PDF sits beside it under the .Data folder
+            if (depth > 8) return null;
+            const subs = [];
+            for await (const [name, h] of dir.entries()) {
+                if (h.kind === 'file' && name.toLowerCase() === 'sdb.eni' && parent) {
+                    try {
+                        for await (const [n2, c2] of parent.entries()) {
+                            if (c2.kind === 'directory' && /^pdf$/i.test(n2)) return c2;
+                        }
+                    } catch (e) {}
+                }
+                if (h.kind === 'directory' && !name.startsWith('.') && !/dupl|GRP-IWTSC Team/i.test(name)) subs.push([name, h]);
+            }
+            for (const [, h] of subs) {
+                try { const r = await findPdfViaEni(h, dir, depth + 1); if (r) return r; } catch (e) {}
+            }
+            return null;
+        }
+
         async function findPdfDir(rootHandle, info) {
+            try { const viaEni = await findPdfViaEni(rootHandle, null, 0); if (viaEni) return viaEni; } catch (e) {}
             // Breadth-first search (up to 7 levels) for "<anything>.Data/PDF"; case-insensitive
             const queue = [{ h: rootHandle, depth: 0 }];
             let visited = 0;
