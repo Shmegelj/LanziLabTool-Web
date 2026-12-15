@@ -295,7 +295,10 @@ def generate_refs():
                     lead = ''
                     body = title + '.' + (' (' + year + ').' if year else '')
                 tail = (' <i>' + journal + '</i>.') if journal else ''
-                html_output.append("<p style='margin-bottom:12px;'>" + (lead + ' ' if lead else '') + body + tail + '</p>')
+                doi = ((r[9] or '').replace('\r', '\n').strip().split('\n')[0]).strip()
+                doi = re.sub(r'^(https?://(dx\.)?doi\.org/|doi:\s*)', '', doi, flags=re.I)
+                doi_html = (" <a href='https://doi.org/" + doi + "' target='_blank'>https://doi.org/" + doi + "</a>") if doi.startswith('10.') else ''
+                html_output.append("<p style='margin-bottom:12px;'>" + (lead + ' ' if lead else '') + body + tail + doi_html + '</p>')
         return jsonify({
             "html": "".join(html_output) if html_output else "<em>No matches found.</em>",
             "count": len(html_output),
