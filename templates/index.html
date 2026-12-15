@@ -132,7 +132,7 @@
         <div id="upload-panel">
             <p style="font-size:1.3rem; font-weight:bold; margin:0 0 0.6rem;">&#128218; Connect your research library</p>
             <p style="margin:0 0 1.25rem; font-size:1.05rem; max-width:620px; line-height:1.6;">
-                Click the button, click <strong>OneDrive&nbsp;&#8209;&nbsp;UAB</strong> in the left panel (not the other OneDrives), then click <strong>Select</strong>.
+                Click the button. In the left panel, open <strong>OneDrive&nbsp;&#8209;&nbsp;UAB&nbsp;&#8209;&nbsp;The University of Alabama at Birmingham</strong>, click <strong>GRP&#8209;IWTSC&nbsp;&#8209;&nbsp;Documents</strong>, then click <strong>Select</strong>.
             </p>
             <button id="connect-btn" onclick="connectOneDrive()">&#128194; Connect OneDrive Folder</button>
             <div role="status" aria-live="polite" id="upload-status" style="margin-top:0.85rem; font-size:0.95rem; font-style:italic;"></div>
@@ -375,7 +375,7 @@
                 setLibraryReady('Library connected ✓ — will load automatically next time');
                 loadFilters();
             } else {
-                setBannerStatus((data.error || 'Upload failed') + ' — Make sure you pick "OneDrive - UAB".');
+                setBannerStatus((data.error || 'Upload failed') + ' — Pick the folder "GRP-IWTSC - Documents" inside "OneDrive - UAB - The University of Alabama at Birmingham".');
                 showFallback();
                 setConnectBtn('📂 Connect OneDrive Folder', false);
             }
