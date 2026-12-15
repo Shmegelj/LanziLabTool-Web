@@ -618,7 +618,7 @@
             });
         }
 
-        function generateReferences() {
+        function _generateReferences() {
             fetch('/api/generate', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -637,7 +637,7 @@
             navigator.clipboard.write(data).then(() => alert("Copied!"));
         }
 
-        function exportExcel() {
+        function _exportExcel() {
             fetch('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filters: activeFilters }) })
                 .then(r => r.blob()).then(blob => {
                     const url = window.URL.createObjectURL(blob);
@@ -646,6 +646,7 @@
         }
 
         async function downloadPdfs() {
+            if (!(await ensureLibrary())) return;
             const btn = document.getElementById('btn-pdfs');
             const label = btn.textContent;
             const root = _cachedRootHandle || await loadRootHandle();
@@ -728,6 +729,34 @@
                 btn.textContent = label;
             }
         }
+
+        // --- Make sure the server has the library; reload it automatically if not ---
+        function showReconnect() {
+            const area = document.getElementById('results-area');
+            area.innerHTML = '<p><strong>The library needs to be loaded again.</strong></p>' +
+                '<button class="btn-primary" onclick="updateLibrary()">&#128194; Load Library</button>';
+            area.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        async function ensureLibrary() {
+            try {
+                const s = await (await fetch('/api/status')).json();
+                if (s.ready) return true;
+            } catch (e) {}
+            const h = _cachedRootHandle || await loadRootHandle();
+            if (!h || !window.showDirectoryPicker) { showReconnect(); return false; }
+            try {
+                let perm = await h.queryPermission({ mode: 'read' });
+                if (perm === 'prompt') perm = await h.requestPermission({ mode: 'read' });
+                if (perm !== 'granted') { showReconnect(); return false; }
+                _cachedRootHandle = h;
+                const data = await findAndUpload(h);
+                if (data && data.success) { setLibraryReady('Library reloaded \u2713'); loadFilters(); return true; }
+            } catch (e) {}
+            showReconnect();
+            return false;
+        }
+        async function generateReferences() { if (await ensureLibrary()) _generateReferences(); }
+        async function exportExcel() { if (await ensureLibrary()) _exportExcel(); }
 
         function nextFocus() { currentFocusStep++; updateFocusView(); }
         function prevFocus() { currentFocusStep--; updateFocusView(); }
