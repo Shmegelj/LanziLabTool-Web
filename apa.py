@@ -97,7 +97,7 @@ PHRASES = ['Crip Camp', 'Deep South', 'Ending the HIV Epidemic', 'Down syndrome'
 DEFAULT_EXCEPTIONS = ['Demystifying Disability', 'PrEP-Pro', 'LHON Plus', 'LHON-Plus', 'Crip Camp', 'Polyvagal']
 
 
-AUTHOR_FIXES = {}
+AUTHOR_FIXES = {'lissa, poincenot': 'Poincenot, Lissa'}
 
 
 def add_exceptions(lines):
