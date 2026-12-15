@@ -869,9 +869,6 @@ def render(db_path, ids):
     style = "margin:0 0 12px 2em;text-indent:-2em;"
     out = ''.join("<p style='%s'>%s</p>" % (style, o['html']) for o in items)
     msgs = []
-    if personal:
-        msgs.append('%d personal communication%s left out (APA does not list them in the reference list).'
-                    % (personal, '' if personal == 1 else 's'))
     if notes.get('title is a file name'):
         n = notes['title is a file name']
         msgs.append('%d entr%s ha%s a file name instead of a title - fix in EndNote.'
@@ -879,6 +876,5 @@ def render(db_path, ids):
     if notes.get('journal name may be abbreviated'):
         n = notes['journal name may be abbreviated']
         msgs.append('%d journal name%s may still be abbreviated.' % (n, '' if n == 1 else 's'))
-    if msgs:
-        out += "<p style='color:#555;font-size:0.9em;margin-top:18px;'>" + ' '.join(esc(m) for m in msgs) + '</p>'
-    return {'html': out or '<em>No matches found.</em>', 'count': len(items)}
+    note = ("<p style='margin:0;'>" + ' '.join(esc(m) for m in msgs) + '</p>') if msgs else ''
+    return {'html': out or '<em>No matches found.</em>', 'count': len(items), 'note': note}
