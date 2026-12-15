@@ -132,7 +132,7 @@
         <div id="upload-panel">
             <p style="font-size:1.3rem; font-weight:bold; margin:0 0 0.6rem;">&#128218; Connect your research library</p>
             <p style="margin:0 0 1.25rem; font-size:1.05rem; max-width:620px; line-height:1.6;">
-                Click the button. In the window, find <strong>OneDrive&nbsp;&#8209;&nbsp;UAB</strong> in the left panel and click it. Then click <strong>Select Folder</strong>.
+                Click the button. Pick the synced <strong>GRP&#8209;IWTSC &hellip; Documents</strong> folder (under OneDrive), then click <strong>Select</strong>.
             </p>
             <button id="connect-btn" onclick="connectOneDrive()">&#128194; Connect OneDrive Folder</button>
             <div role="status" aria-live="polite" id="upload-status" style="margin-top:0.85rem; font-size:0.95rem; font-style:italic;"></div>
@@ -280,18 +280,27 @@
 
         // --- File System traversal ---
         async function traverseToEni(root) {
-            let d = root;
-            for (const seg of ENI_PATH) d = await d.getDirectoryHandle(seg);
-            return await d.getFileHandle(ENI_FILE);
+            const inner = ENI_PATH.slice(1);
+            const starts = [];
+            for (const top of ['GRP-IWTSC - Documents', 'GRP-IWTSC Team - Documents']) {
+                try { starts.push(await root.getDirectoryHandle(top)); } catch (e) {}
+            }
+            starts.push(root);
+            for (const s of starts) {
+                try {
+                    let d = s;
+                    for (const seg of inner) d = await d.getDirectoryHandle(seg);
+                    return await d.getFileHandle(ENI_FILE);
+                } catch (e) {}
+            }
+            throw new Error('not found');
         }
         async function searchForEni(dir, depth = 0) {
-            if (depth > 6) return null;
-            // Check files first
+            if (depth > 7) return null;
             for await (const [name, h] of dir.entries())
-                if (h.kind === 'file' && name.toLowerCase().endsWith('.eni')) return h;
-            // Then recurse
+                if (h.kind === 'file' && name.toLowerCase() === 'sdb.eni') return h;
             for await (const [name, h] of dir.entries())
-                if (h.kind === 'directory') { const f = await searchForEni(h, depth + 1); if (f) return f; }
+                if (h.kind === 'directory' && !/dupl/i.test(name)) { const f = await searchForEni(h, depth + 1); if (f) return f; }
             return null;
         }
 
@@ -362,7 +371,7 @@
                 setLibraryReady('Library connected ✓ — will load automatically next time');
                 loadFilters();
             } else {
-                setBannerStatus((data.error || 'Upload failed') + ' — Try selecting the "OneDrive - UAB" folder from the left sidebar of the picker.');
+                setBannerStatus((data.error || 'Upload failed') + ' — Pick the synced GRP-IWTSC Documents folder.');
                 showFallback();
                 setConnectBtn('📂 Connect OneDrive Folder', false);
             }
