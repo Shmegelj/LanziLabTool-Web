@@ -132,7 +132,9 @@
         <div id="upload-panel">
             <p style="font-size:1.3rem; font-weight:bold; margin:0 0 0.6rem;">&#128218; Connect your research library</p>
             <p style="margin:0 0 1.25rem; font-size:1.05rem; max-width:620px; line-height:1.6;">
-                Click the button. In the left panel, open <strong>OneDrive&nbsp;&#8209;&nbsp;UAB&nbsp;&#8209;&nbsp;The University of Alabama at Birmingham</strong>, click <strong>GRP&#8209;IWTSC&nbsp;&#8209;&nbsp;Documents</strong>, then click <strong>Select</strong>.
+                <strong>1.</strong> Click the green button below.<br>
+                <strong>2.</strong> On the left, click <strong>OneDrive&nbsp;&#8209;&nbsp;UAB</strong>. <em>(Do not type in the search box.)</em><br>
+                <strong>3.</strong> Click <strong>GRP&#8209;IWTSC&nbsp;&#8209;&nbsp;Documents</strong>, then click <strong>Select</strong>.
             </p>
             <button id="connect-btn" onclick="connectOneDrive()">&#128194; Connect OneDrive Folder</button>
             <div role="status" aria-live="polite" id="upload-status" style="margin-top:0.85rem; font-size:0.95rem; font-style:italic;"></div>
@@ -367,7 +369,7 @@
             // Guard: reject look-alike folders (Team, Dupl, a lone .Data copy, etc.) so an old copy never replaces the shared library
             if (/dupl|team|references|files\s*-|\.data$/i.test(rootHandle.name)) {
                 setConnectBtn('📂 Connect OneDrive Folder', false);
-                setBannerStatus('You picked "' + rootHandle.name + '", which is not the right folder. Click the button again. Do not use search. In the left panel open "OneDrive - UAB - The University of Alabama at Birmingham", click "GRP-IWTSC - Documents", then click Select.');
+                                setBannerStatus('That was "' + rootHandle.name + '", the wrong folder. Click the green button again. On the left, click "OneDrive - UAB" (do not use the search box), then click "GRP-IWTSC - Documents", then Select.');
                 return;
             }
             const data = await findAndUpload(rootHandle);
