@@ -624,7 +624,16 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ format: document.getElementById('output-format').value, filters: activeFilters })
             }).then(r => r.json()).then(data => {
-                document.getElementById('results-area').innerHTML = data.html;
+                const _ra = document.getElementById('results-area');
+                _ra.innerHTML = data.html;
+                let _note = document.getElementById('results-note');
+                if (!_note) {
+                    _note = document.createElement('div');
+                    _note.id = 'results-note';
+                    _note.style.cssText = 'margin-top:10px;font-size:0.9em;color:#555;';
+                    _ra.insertAdjacentElement('afterend', _note);
+                }
+                _note.innerHTML = data.note || '';
                 narrate("Search complete. " + data.count + " papers found.");
                 if (document.body.classList.contains('focus-mode')) { currentFocusStep = 3; updateFocusView(); }
             });
