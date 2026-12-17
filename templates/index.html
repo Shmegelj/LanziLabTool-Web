@@ -761,20 +761,63 @@
             return null;
         }
 
-        async function downloadPdfs() {
-            if (!(await ensureLibrary())) return;
-            const btn = document.getElementById('btn-pdfs');
-            const label = btn.textContent;
-            const root = _cachedRootHandle || await loadRootHandle();
-            if (!root || !window.showDirectoryPicker) {
-                alert('Connect your OneDrive folder first (green button at the top). PDF download needs Chrome or Edge.');
+        // --- PDF folder problems: reopen the folder picker automatically, then try again ---
+        const PDF_PICK_HELP = 'On the left, click "OneDrive - UAB" (do not use the search box), then click Select.';
+        function showPdfRepick(reason, attempt) {
+            // Shown only when the browser blocks opening the picker on its own: one click opens it
+            const area = document.getElementById('results-area');
+            area.innerHTML = '<p><strong>' + reason + '</strong></p><p>' + PDF_PICK_HELP + '</p>' +
+                '<button class="btn-primary" id="pdf-repick-btn">&#128194; Choose OneDrive Folder</button>';
+            document.getElementById('pdf-repick-btn').onclick = () => repickForPdfs(reason, attempt, true);
+            area.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        async function repickForPdfs(reason, attempt, fromClick) {
+            if (attempt >= 2) {
+                alert(reason + '\n\nPlease send this message to Jessica.');
                 return;
             }
-            let perm = await root.queryPermission({ mode: 'read' });
-            if (perm === 'prompt') perm = await root.requestPermission({ mode: 'read' });
-            if (perm !== 'granted') { alert('Permission to read your OneDrive folder is needed.'); return; }
+            const area = document.getElementById('results-area');
+            area.innerHTML = '<p><strong>' + reason + '</strong></p><p>The folder picker is opening. ' + PDF_PICK_HELP + '</p>';
+            let h = null;
+            try {
+                h = await window.showDirectoryPicker({ id: 'lanzilab-onedrive', mode: 'read', startIn: 'desktop' });
+            } catch (e) {
+                if (e.name === 'AbortError') { area.innerHTML = '<em>PDF download cancelled.</em>'; return; }
+                if (!fromClick) { showPdfRepick(reason, attempt); return; } // browser wants a fresh click
+                alert('Could not open the folder picker: ' + e.message);
+                return;
+            }
+            if (/dupl|team|references|files\s*-|\.data$/i.test(h.name)) {
+                repickForPdfs('That was "' + h.name + '", the wrong folder.', attempt, false);
+                return;
+            }
+            _cachedRootHandle = h;
+            _cachedDataHandle = null;
+            try { await saveRootHandle(h); } catch (e) {}
+            area.innerHTML = '<em>Trying the PDF download again…</em>';
+            downloadPdfs(attempt + 1);
+        }
+
+        async function downloadPdfs(attempt) {
+            attempt = typeof attempt === 'number' ? attempt : 0;
+            if (!(await ensureLibrary())) return;
+            if (!window.showDirectoryPicker) {
+                alert('PDF download needs Chrome or Edge.');
+                return;
+            }
+            const btn = document.getElementById('btn-pdfs');
+            const label = btn.dataset.label || (btn.dataset.label = btn.textContent);
+            const root = _cachedRootHandle || await loadRootHandle();
+            if (!root) { repickForPdfs('Your OneDrive folder needs to be connected to get PDFs.', attempt); return; }
+            let perm = 'denied';
+            try {
+                perm = await root.queryPermission({ mode: 'read' });
+                if (perm === 'prompt') perm = await root.requestPermission({ mode: 'read' });
+            } catch (e) {}
+            if (perm !== 'granted') { repickForPdfs('Permission to read your OneDrive folder is needed.', attempt); return; }
             btn.disabled = true;
             btn.textContent = 'Finding PDFs...';
+            let repickReason = null;
             try {
                 const r = await fetch('/api/download_pdfs', {
                     method: 'POST',
@@ -794,18 +837,8 @@
                 const _info = { seen: [], top: [] };
                 if (!pdfDir) pdfDir = await findPdfDir(root, _info);
                 if (!pdfDir) {
-                    let again = null;
-                    try {
-                        alert('PDFs were not found in the folder you picked.\n\nClick OK, then choose "OneDrive - UAB" or the "GRP-IWTSC - Documents" folder.');
-                        again = await window.showDirectoryPicker({ id: 'lanzilab-onedrive', mode: 'read', startIn: 'desktop' });
-                    } catch (e) {}
-                    if (!again) { alert('Click "Connect OneDrive Folder" at the top, choose "GRP-IWTSC - Documents", then try Download PDFs again.'); return; }
-                    try { const dd = await findLibraryData(again); if (dd) { _cachedDataHandle = dd; pdfDir = await dd.getDirectoryHandle('PDF'); } } catch (e) {}
-                    if (!pdfDir) pdfDir = await findPdfDir(again, _info);
-                    if (pdfDir) { try { _cachedRootHandle = again; await saveRootHandle(again); } catch (e) {} }
-                }
-                if (!pdfDir) {
-                    alert('Could not find the PDF folder.\n\nFolders seen: ' + (_info.top.join(', ') || 'none') + '\n.Data folders: ' + (_info.seen.join(', ') || 'none') + '\n\nPlease send this message to Jessica.');
+                    repickReason = 'The PDF folder was not found in "' + root.name + '".' +
+                        (attempt ? ' Folders seen: ' + (_info.top.join(', ') || 'none') + '. .Data folders: ' + (_info.seen.join(', ') || 'none') + '.' : '');
                     return;
                 }
 
@@ -842,19 +875,24 @@
                         ok++;
                     } catch (e) { missing++; }
                 }
-                if (!ok) { alert('Could not read any of the PDFs. Make sure they are synced to this computer.'); return; }
+                if (!ok) {
+                    repickReason = 'Could not read any of the PDFs.' + (attempt ? ' Make sure the IWTSC library is synced to this computer (in Finder, right-click it and choose "Always Keep on This Device").' : '');
+                    return;
+                }
                 btn.textContent = 'Zipping...';
                 const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url; a.download = 'Lanzi_Lab_PDFs.zip'; a.click();
                 setTimeout(() => URL.revokeObjectURL(url), 60000);
+                if (attempt) document.getElementById('results-area').innerHTML = '<em>PDFs downloaded. Click Generate References to see your list again.</em>';
                 if (missing || skipped) alert(ok + ' files downloaded.' + (skipped ? ' ' + skipped + ' identical duplicate copies were skipped.' : '') + (missing ? ' ' + missing + ' could not be found or read.' : ''));
             } catch (err) {
-                alert('PDF download failed: ' + err.message);
+                repickReason = 'PDF download failed: ' + err.message;
             } finally {
                 btn.disabled = false;
                 btn.textContent = label;
+                if (repickReason) repickForPdfs(repickReason, attempt);
             }
         }
 
