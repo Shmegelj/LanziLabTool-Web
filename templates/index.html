@@ -134,7 +134,8 @@
             <p style="margin:0 0 1.25rem; font-size:1.05rem; max-width:620px; line-height:1.6;">
                 <strong>1.</strong> Click the green button below.<br>
                 <strong>2.</strong> On the left, click <strong>OneDrive&nbsp;&#8209;&nbsp;UAB</strong>. <em>(Do not type in the search box.)</em><br>
-                <strong>3.</strong> Click <strong>GRP&#8209;IWTSC&nbsp;&#8209;&nbsp;Documents</strong>, then click <strong>Select</strong>.
+                <strong>3.</strong> Click <strong>GRP&#8209;IWTSC&nbsp;&#8209;&nbsp;Documents</strong>, then click <strong>Select</strong>.<br>
+                <em style="font-size:0.95rem;">(Or just click <strong>Select</strong> with OneDrive&nbsp;&#8209;&nbsp;UAB itself open. The tool will find the IWTSC library inside it.)</em>
             </p>
             <button id="connect-btn" onclick="connectOneDrive()">&#128194; Connect OneDrive Folder</button>
             <div role="status" aria-live="polite" id="upload-status" style="margin-top:0.85rem; font-size:0.95rem; font-style:italic;"></div>
@@ -282,24 +283,69 @@
         }
 
         // --- File System traversal ---
-        async function traverseToEni(root) {
-            // root may be: OneDrive, "GRP-IWTSC - Documents", or "EndNote Resource Library"
-            for (const path of [ENI_PATH, ENI_PATH.slice(1), ENI_PATH.slice(2)]) {
+        const LIB_DATA = ENI_PATH[2]; // "IWTSC Endnote Library.Data"
+        let _cachedDataHandle = null;  // the shared library's .Data folder, once found
+
+        async function hasEni(dataDir) {
+            try { await (await dataDir.getDirectoryHandle('sdb')).getFileHandle(ENI_FILE); return true; }
+            catch (e) { return false; }
+        }
+
+        // Find the shared "IWTSC Endnote Library.Data" folder anywhere under the picked folder.
+        // Works whether the user picks OneDrive - UAB, GRP-IWTSC - Documents, or EndNote Resource Library.
+        // Only this exact folder counts, so a personal EndNote library elsewhere in OneDrive is never used.
+        async function findLibraryData(root) {
+            // 1. Fast path: the known folder chain
+            for (const path of [ENI_PATH.slice(0, 3), ENI_PATH.slice(1, 3), ENI_PATH.slice(2, 3)]) {
                 try {
                     let d = root;
                     for (const seg of path) d = await d.getDirectoryHandle(seg);
-                    return await d.getFileHandle(ENI_FILE);
+                    if (await hasEni(d)) return d;
                 } catch (e) {}
             }
-            throw new Error('not found');
+            // 2. Breadth-first search: first through IWTSC/EndNote-looking folders only (quick), then everywhere
+            const likely = n => /iwtsc|endnote|grp-/i.test(n);
+            for (const likelyOnly of [true, false]) {
+                let level = [root], visited = 0;
+                for (let depth = 0; depth < 6 && level.length && visited < 5000; depth++) {
+                    const next = [];
+                    for (const dir of level) {
+                        visited++;
+                        const subs = [];
+                        try {
+                            for await (const [name, h] of dir.entries()) if (h.kind === 'directory') subs.push([name, h]);
+                        } catch (e) { continue; } // unreadable folder: skip it, keep searching
+                        for (const [name, h] of subs) {
+                            if (name.toLowerCase() === LIB_DATA.toLowerCase()) {
+                                if (await hasEni(h)) return h;
+                                continue;
+                            }
+                            if (name.startsWith('.') || /dupl|GRP-IWTSC Team|\.data$|^\$|^node_modules$/i.test(name)) continue;
+                            if (likelyOnly && !likely(name)) continue;
+                            next.push(h);
+                        }
+                    }
+                    level = next;
+                }
+            }
+            return null;
+        }
+
+        async function traverseToEni(root) {
+            const data = await findLibraryData(root);
+            if (!data) throw new Error('not found');
+            _cachedDataHandle = data;
+            return await (await data.getDirectoryHandle('sdb')).getFileHandle(ENI_FILE);
         }
         async function searchForEni(dir, depth = 0) {
             if (depth > 8) return null;
             const dirs = [];
-            for await (const [name, h] of dir.entries()) {
-                if (h.kind === 'file' && name.toLowerCase() === 'sdb.eni') return h;
-                if (h.kind === 'directory' && !name.startsWith('.') && !/dupl|GRP-IWTSC Team/i.test(name)) dirs.push([name, h]);
-            }
+            try {
+                for await (const [name, h] of dir.entries()) {
+                    if (h.kind === 'file' && name.toLowerCase() === 'sdb.eni') return h;
+                    if (h.kind === 'directory' && !name.startsWith('.') && !/dupl|GRP-IWTSC Team/i.test(name)) dirs.push([name, h]);
+                }
+            } catch (e) { return null; }
             const rank = n => /iwtsc|endnote|\.data$|^sdb$|group|team|shared|document/i.test(n) ? 0 : 1;
             dirs.sort((a, b) => rank(a[0]) - rank(b[0]));
             for (const [name, h] of dirs) { const f = await searchForEni(h, depth + 1); if (f) return f; }
@@ -338,11 +384,15 @@
         // --- Core connect logic (used both on first connect and auto-reload) ---
         async function findAndUpload(rootHandle) {
             let fh = null;
-            setBannerStatus('Looking for library file…');
+            _cachedDataHandle = null;
+            setBannerStatus('Looking for the IWTSC library (this can take a minute if you picked all of OneDrive)…');
             try { fh = await traverseToEni(rootHandle); }
             catch (e) {
-                setBannerStatus('Searching for library file…');
-                try { fh = await searchForEni(rootHandle); } catch (e2) {}
+                // Generic search can land on someone's personal EndNote library, so never use it on a whole OneDrive
+                if (!/^onedrive/i.test(rootHandle.name)) {
+                    setBannerStatus('Searching for library file…');
+                    try { fh = await searchForEni(rootHandle); } catch (e2) {}
+                }
             }
             if (!fh) return { success: false, error: 'sdb.eni not found in that folder.' };
             setBannerStatus('Loading library…');
@@ -369,7 +419,7 @@
             // Guard: reject look-alike folders (Team, Dupl, a lone .Data copy, etc.) so an old copy never replaces the shared library
             if (/dupl|team|references|files\s*-|\.data$/i.test(rootHandle.name)) {
                 setConnectBtn('📂 Connect OneDrive Folder', false);
-                                setBannerStatus('That was "' + rootHandle.name + '", the wrong folder. Click the green button again. On the left, click "OneDrive - UAB" (do not use the search box), then click "GRP-IWTSC - Documents", then Select.');
+                                setBannerStatus('That was "' + rootHandle.name + '", the wrong folder. Click the green button again. On the left, click "OneDrive - UAB" (do not use the search box), then click Select (or open "GRP-IWTSC - Documents" first, then Select).');
                 return;
             }
             const data = await findAndUpload(rootHandle);
@@ -379,7 +429,7 @@
                 setLibraryReady('Library connected ✓ — will load automatically next time');
                 loadFilters();
             } else {
-                setBannerStatus((data.error || 'Upload failed') + ' — Pick the folder "GRP-IWTSC - Documents" (or its "EndNote Resource Library" folder) inside "OneDrive - UAB - The University of Alabama at Birmingham".');
+                setBannerStatus((data.error || 'Upload failed') + ' — Pick "OneDrive - UAB - The University of Alabama at Birmingham" itself, or the "GRP-IWTSC - Documents" folder inside it. Make sure the IWTSC library is synced to this computer.');
                 showFallback();
                 setConnectBtn('📂 Connect OneDrive Folder', false);
             }
@@ -736,25 +786,22 @@
                 if (!data.files.length) { alert('None of these references have PDFs attached.\n\n[debug] references: ' + data.debug_refs + ', file records: ' + data.debug_count + '\nSamples:\n' + (data.debug_samples || []).join('\n')); return; }
 
                 let pdfDir = null;
-                const dataPaths = [ENI_PATH.slice(0, 3), ENI_PATH.slice(1, 3), ENI_PATH.slice(2, 3)];
-                for (const path of dataPaths) {
-                    try {
-                        let d = root;
-                        for (const seg of path) d = await d.getDirectoryHandle(seg);
-                        pdfDir = await d.getDirectoryHandle('PDF');
-                        break;
-                    } catch (e) {}
-                }
+                btn.textContent = 'Finding the PDF folder...';
+                try {
+                    const dataDir = _cachedDataHandle || await findLibraryData(root);
+                    if (dataDir) { _cachedDataHandle = dataDir; pdfDir = await dataDir.getDirectoryHandle('PDF'); }
+                } catch (e) {}
                 const _info = { seen: [], top: [] };
                 if (!pdfDir) pdfDir = await findPdfDir(root, _info);
                 if (!pdfDir) {
                     let again = null;
                     try {
-                        alert('PDFs were not found in the folder you picked.\n\nClick OK, then choose the "GRP-IWTSC - Documents" folder.');
+                        alert('PDFs were not found in the folder you picked.\n\nClick OK, then choose "OneDrive - UAB" or the "GRP-IWTSC - Documents" folder.');
                         again = await window.showDirectoryPicker({ id: 'lanzilab-onedrive', mode: 'read', startIn: 'desktop' });
                     } catch (e) {}
                     if (!again) { alert('Click "Connect OneDrive Folder" at the top, choose "GRP-IWTSC - Documents", then try Download PDFs again.'); return; }
-                    pdfDir = await findPdfDir(again, _info);
+                    try { const dd = await findLibraryData(again); if (dd) { _cachedDataHandle = dd; pdfDir = await dd.getDirectoryHandle('PDF'); } } catch (e) {}
+                    if (!pdfDir) pdfDir = await findPdfDir(again, _info);
                     if (pdfDir) { try { _cachedRootHandle = again; await saveRootHandle(again); } catch (e) {} }
                 }
                 if (!pdfDir) {
